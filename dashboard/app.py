@@ -4,7 +4,6 @@ import joblib
 import os
 import sqlite3
 import plotly.express as px
-import shap
 
 # ---------------------------------
 # Page Config
@@ -16,7 +15,7 @@ st.set_page_config(
 )
 
 # ---------------------------------
-# Load Model
+# Paths
 # ---------------------------------
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 
@@ -32,13 +31,21 @@ DATA_PATH = os.path.join(
     "creditcard.csv"
 )
 
+# ---------------------------------
+# Load Model
+# ---------------------------------
 model = joblib.load(MODEL_PATH)
 
 # ---------------------------------
 # Database
 # ---------------------------------
+DB_PATH = os.path.join(
+    BASE_DIR,
+    "transactions.db"
+)
+
 conn = sqlite3.connect(
-    "transactions.db",
+    DB_PATH,
     check_same_thread=False
 )
 
@@ -46,9 +53,9 @@ cursor = conn.cursor()
 
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS transactions(
-id INTEGER PRIMARY KEY AUTOINCREMENT,
-probability REAL,
-prediction INTEGER
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    probability REAL,
+    prediction INTEGER
 )
 """)
 
@@ -57,7 +64,7 @@ conn.commit()
 # ---------------------------------
 # Sidebar
 # ---------------------------------
-st.sidebar.title("💳 Fraud Detection")
+st.sidebar.title("💳 Fraud Detection System")
 
 page = st.sidebar.selectbox(
     "Navigation",
@@ -74,35 +81,43 @@ page = st.sidebar.selectbox(
 # ---------------------------------
 if page == "🏠 Dashboard":
 
-    st.title("💳 Credit Card Fraud Detection")
+    st.title("💳 Credit Card Fraud Detection System")
 
-    df = pd.read_csv(DATA_PATH)
+    try:
 
-    total_transactions = len(df)
+        df = pd.read_csv(DATA_PATH)
 
-    frauds = df["Class"].sum()
+        total_transactions = len(df)
 
-    fraud_percent = round(
-        (frauds / total_transactions) * 100,
-        2
-    )
+        frauds = df["Class"].sum()
 
-    c1, c2, c3 = st.columns(3)
+        fraud_percent = round(
+            (frauds / total_transactions) * 100,
+            2
+        )
 
-    c1.metric(
-        "Total Transactions",
-        total_transactions
-    )
+        c1, c2, c3 = st.columns(3)
 
-    c2.metric(
-        "Fraud Cases",
-        frauds
-    )
+        c1.metric(
+            "Total Transactions",
+            total_transactions
+        )
 
-    c3.metric(
-        "Fraud %",
-        fraud_percent
-    )
+        c2.metric(
+            "Fraud Cases",
+            frauds
+        )
+
+        c3.metric(
+            "Fraud %",
+            fraud_percent
+        )
+
+    except:
+
+        st.warning(
+            "Dataset not available."
+        )
 
     st.success(
         "XGBoost Fraud Detection Model Ready"
@@ -113,193 +128,191 @@ if page == "🏠 Dashboard":
 # ---------------------------------
 elif page == "⚠ Fraud Detection":
 
-    st.title("⚠ Fraud Detection")
+    st.title("⚠ Credit Card Fraud Detection")
 
-    col1, col2 = st.columns(2)
+    required_columns = [
+        "V1","V2","V3","V4","V5","V6","V7",
+        "V8","V9","V10","V11","V12","V13",
+        "V14","V15","V16","V17","V18",
+        "V19","V20","V21","V22","V23",
+        "V24","V25","V26","V27","V28",
+        "Amount"
+    ]
 
-    features = []
-
-    for i in range(1, 15):
-        with col1:
-            features.append(
-                st.number_input(
-                    f"V{i}",
-                    value=0.0
-                )
-            )
-
-    for i in range(15, 29):
-        with col2:
-            features.append(
-                st.number_input(
-                    f"V{i}",
-                    value=0.0
-                )
-            )
-
-    amount = st.number_input(
-        "Amount",
-        min_value=0.0,
-        value=0.0
+    st.download_button(
+        "📥 Download Sample Template",
+        pd.DataFrame(
+            columns=required_columns
+        ).to_csv(index=False),
+        file_name="sample_template.csv",
+        mime="text/csv"
     )
 
-    if st.button("Predict Fraud"):
+    uploaded_file = st.file_uploader(
+        "Upload Transaction CSV",
+        type=["csv"]
+    )
 
-        columns = [
-            "V1","V2","V3","V4","V5","V6","V7",
-            "V8","V9","V10","V11","V12","V13",
-            "V14","V15","V16","V17","V18",
-            "V19","V20","V21","V22","V23",
-            "V24","V25","V26","V27","V28",
-            "Amount"
+    if uploaded_file:
+
+        data = pd.read_csv(uploaded_file)
+
+        st.subheader("Uploaded Transactions")
+
+        st.dataframe(data.head())
+
+        missing = [
+            col for col in required_columns
+            if col not in data.columns
         ]
 
-        row = features + [amount]
+        if missing:
 
-        data = pd.DataFrame(
-            [row],
-            columns=columns
-        )
-
-        prediction = model.predict(data)[0]
-
-        probability = model.predict_proba(data)[0][1]
-
-        risk_score = probability * 100
-
-        cursor.execute(
-            """
-            INSERT INTO transactions
-            (probability,prediction)
-            VALUES (?,?)
-            """,
-            (
-                float(probability),
-                int(prediction)
-            )
-        )
-
-        conn.commit()
-
-        if risk_score < 30:
-            level = "LOW"
-        elif risk_score < 70:
-            level = "MEDIUM"
-        else:
-            level = "HIGH"
-
-        c1, c2, c3 = st.columns(3)
-
-        c1.metric(
-            "Fraud Probability",
-            f"{risk_score:.2f}%"
-        )
-
-        c2.metric(
-            "Risk Level",
-            level
-        )
-
-        c3.metric(
-            "Prediction",
-            "Fraud" if prediction == 1 else "Legitimate"
-        )
-
-        if prediction == 1:
             st.error(
-                "Fraudulent Transaction Detected"
+                f"Missing Columns: {missing}"
             )
+
         else:
-            st.success(
-                "Legitimate Transaction"
+
+            predictions = model.predict(data)
+
+            probabilities = model.predict_proba(data)[:, 1]
+
+            data["Prediction"] = predictions
+
+            data["Fraud Probability"] = (
+                probabilities * 100
+            ).round(2)
+
+            data["Risk Level"] = data[
+                "Fraud Probability"
+            ].apply(
+                lambda x:
+                "LOW" if x < 30
+                else "MEDIUM" if x < 70
+                else "HIGH"
             )
 
-        # SHAP
-        st.subheader(
-            "Explainable AI"
-        )
+            # Save History
+            for prob, pred in zip(
+                probabilities,
+                predictions
+            ):
 
-        explainer = shap.TreeExplainer(
-            model
-        )
+                cursor.execute(
+                    """
+                    INSERT INTO transactions
+                    (probability,prediction)
+                    VALUES (?,?)
+                    """,
+                    (
+                        float(prob),
+                        int(pred)
+                    )
+                )
 
-        shap_values = explainer.shap_values(
-            data
-        )
+            conn.commit()
 
-        importance = pd.DataFrame({
-            "Feature": data.columns,
-            "Impact": shap_values[0]
-        })
+            st.subheader(
+                "Prediction Results"
+            )
 
-        importance = importance.sort_values(
-            by="Impact",
-            ascending=False
-        )
+            st.dataframe(data)
 
-        st.dataframe(
-            importance.head(10)
-        )
+            fraud_count = (
+                data["Prediction"] == 1
+            ).sum()
+
+            total = len(data)
+
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric(
+                "Total Transactions",
+                total
+            )
+
+            c2.metric(
+                "Fraud Detected",
+                fraud_count
+            )
+
+            c3.metric(
+                "Fraud %",
+                round(
+                    fraud_count / total * 100,
+                    2
+                )
+            )
+
+            st.download_button(
+                "📥 Download Results",
+                data.to_csv(index=False),
+                file_name="fraud_results.csv",
+                mime="text/csv"
+            )
 
 # ---------------------------------
 # ANALYTICS PAGE
 # ---------------------------------
 elif page == "📈 Analytics":
 
-    st.title(
-        "Fraud Analytics"
-    )
+    st.title("📈 Fraud Analytics")
 
-    df = pd.read_csv(DATA_PATH)
+    try:
 
-    frauds = df["Class"].sum()
+        df = pd.read_csv(DATA_PATH)
 
-    normal = len(df) - frauds
+        frauds = df["Class"].sum()
 
-    fig = px.pie(
-        values=[frauds, normal],
-        names=["Fraud", "Normal"],
-        title="Fraud Distribution"
-    )
+        normal = len(df) - frauds
 
-    st.plotly_chart(
-        fig,
-        use_container_width=True
-    )
+        fig = px.pie(
+            values=[frauds, normal],
+            names=["Fraud", "Normal"],
+            title="Fraud Distribution"
+        )
 
-    fig2 = px.histogram(
-        df,
-        x="Amount",
-        color="Class",
-        title="Transaction Amount Distribution"
-    )
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
 
-    st.plotly_chart(
-        fig2,
-        use_container_width=True
-    )
+        fig2 = px.histogram(
+            df,
+            x="Amount",
+            color="Class",
+            title="Transaction Amount Distribution"
+        )
+
+        st.plotly_chart(
+            fig2,
+            use_container_width=True
+        )
+
+    except:
+
+        st.warning(
+            "Dataset not available."
+        )
 
 # ---------------------------------
-# REPORT PAGE
+# REPORTS PAGE
 # ---------------------------------
 elif page == "📊 Reports":
 
-    st.title(
-        "Prediction History"
-    )
+    st.title("📊 Prediction History")
 
     history = pd.read_sql_query(
         "SELECT * FROM transactions",
         conn
     )
 
-    st.dataframe(
-        history
-    )
+    st.dataframe(history)
 
     st.download_button(
-        "Download CSV",
+        "📥 Download History",
         history.to_csv(index=False),
-        "prediction_history.csv",
-        "text/csv"
+        file_name="prediction_history.csv",
+        mime="text/csv"
     )
